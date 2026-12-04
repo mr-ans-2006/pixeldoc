@@ -1,0 +1,68 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Download fonts (bundled into the APK, not kept in git)
+        run: |
+          mkdir -p app/src/main/res/font
+          curl -sL -o app/src/main/res/font/press_start_2p.ttf https://github.com/google/fonts/raw/main/ofl/pressstart2p/PressStart2P-Regular.ttf
+          curl -sL -o app/src/main/res/font/vt323.ttf https://github.com/google/fonts/raw/main/ofl/vt323/VT323-Regular.ttf
+          curl -sL -o app/src/main/res/font/jetbrains_mono.ttf https://github.com/JetBrains/JetBrainsMono/raw/master/fonts/ttf/JetBrainsMono-Regular.ttf
+          ls -la app/src/main/res/font
+
+      - name: Download offline JS renderers (bundled into assets, zero CDN at runtime)
+        run: |
+          mkdir -p app/src/main/assets
+          curl -sL -o app/src/main/assets/jszip.min.js https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js
+          curl -sL -o app/src/main/assets/docx-preview.min.js https://cdn.jsdelivr.net/npm/docx-preview@0.3.5/dist/docx-preview.min.js
+          curl -sL -o app/src/main/assets/xlsx.mini.min.js https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.mini.min.js
+          ls -la app/src/main/assets
+
+      - name: Decode signing keystore
+        run: |
+          base64 -d keystore.b64 > "$RUNNER_TEMP/pixeldoc.keystore"
+          echo "PIXELDOC_KEYSTORE=$RUNNER_TEMP/pixeldoc.keystore" >> "$GITHUB_ENV"
+
+      - name: Build release APK (R8 minified)
+        run: gradle assembleRelease --console=plain
+
+      - name: Report APK size
+        run: |
+          ls -lh app/build/outputs/apk/release/
+          du -h app/build/outputs/apk/release/app-release.apk
+
+      - name: Upload APK as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PixelDoc-apk
+          path: app/build/outputs/apk/release/app-release.apk
+
+      - name: Publish APK to release v1.0
+        run: |
+          gh release delete v1.0 --yes || true
+          gh release create v1.0 app/build/outputs/apk/release/app-release.apk --title "PixelDoc v1.0" --notes "PixelDoc v1.0 - lightweight offline document reader. Opens PDF, DOCX, XLSX/CSV and PPTX in one app. Zero permissions, zero network calls, no ads. Multi-tab reading, night/sepia filter, per-document resume, in-document search, copy clean text and share page as PNG."
+        env:
+          GH_TOKEN: ${{ github.token }}
