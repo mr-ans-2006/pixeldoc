@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PixelDoc Office</title>
+<style>
+  body { font-family: monospace; margin: 0; padding: 12px; background: #EAE6DF; color: #333333; }
+  #status { font-size: 14px; padding: 8px; border: 1px solid #333333; background: #F0F0F0; }
+  #sheet-tabs { position: fixed; left: 0; right: 0; bottom: 0; background: #F0F0F0; border-top: 1px solid #333333; padding: 6px; overflow-x: auto; white-space: nowrap; z-index: 10; }
+  #sheet-tabs button { font-family: monospace; font-size: 13px; margin-right: 6px; padding: 6px 10px; border: 1px solid #333333; background: #F0F0F0; color: #333333; border-radius: 4px; }
+  #sheet-tabs button.active { background: #00FF00; }
+  #content { padding-bottom: 56px; }
+  #content table { border-collapse: collapse; font-size: 13px; }
+  #content td, #content th { border: 1px solid #CCCCCC; padding: 4px 6px; }
+  /* Frozen header row while scrolling a sheet */
+  #content table tr:first-child td { position: sticky; top: 0; background: #F0F0F0; font-weight: bold; z-index: 2; }
+  .slide-card { border: 1px solid #333333; background: #F0F0F0; margin: 0 0 12px 0; padding: 12px; }
+  .slide-num { font-size: 12px; color: #666666; margin-bottom: 8px; }
+  .slide-title { font-size: 17px; font-weight: bold; margin-bottom: 6px; }
+  .slide-body { font-size: 14px; line-height: 1.5; white-space: pre-wrap; }
+  body.night-invert { background: #1A1A1A; }
+  body.night-invert #content, body.night-invert #status { filter: invert(1) hue-rotate(180deg); }
+  body.night-sepia { background: #F4ECD8; }
+  body.night-sepia #content { filter: sepia(0.6); }
+</style>
+</head>
+<body>
+<div id="status">[ LOADING... ]</div>
+<div id="content"></div>
+<div id="sheet-tabs" style="display:none"></div>
+
+<script src="jszip.min.js"></script>
+<script src="docx-preview.min.js"></script>
+<script src="xlsx.mini.min.js"></script>
+<script>
+(function () {
+  var statusEl = document.getElementById('status');
+  var contentEl = document.getElementById('content');
+  var tabsEl = document.getElementById('sheet-tabs');
+  var params = new URLSearchParams(location.search);
+  var kind = params.get('kind') || 'unknown';
+
+  window.__setNight = function (mode) {
+    document.body.classList.remove('night-invert', 'night-sepia');
+    if (mode === 'invert') document.body.classList.add('night-invert');
+    if (mode === 'sepia') document.body.classList.add('night-sepia');
+  };
+  window.__restoreScroll = function (y) { window.scrollTo(0, y); };
+
+  function fail(msg) { statusEl.textContent = '[ ERROR: ' + msg + ' ]'; }
+  function done() { statusEl.style.display = 'none'; }
+
+  fetch('/doc/file')
+    .then(function (r) { if (!r.ok) throw new Error('file read failed'); return r.arrayBuffer(); })
+    .then(function (buf) {
+      if (kind === 'docx') return renderDocx(buf);
+      if (kind === 'xlsx' || kind === 'csv') return renderSheet(buf);
+      if (kind === 'pptx') return renderPptx(buf);
+      fail('unsupported file type');
+    })
+    .catch(function (e) { fail(e && e.message ? e.message : 'could not open file'); });
+
+  function renderDocx(buf) {
+    var blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+    return docx.renderAsync(blob, contentEl, null, { inWrapper: false, ignoreWidth: true, ignoreHeight: true })
+      .then(done)
+      .catch(function (e) { fail('DOCX render failed'); });
+  }
+
+  function renderSheet(buf) {
+    var wb = XLSX.read(buf, { type: 'array' });
+    if (!wb.SheetNames.length) { fail('no sheets in this file'); return; }
+    function show(name) {
+      var html = XLSX.utils.sheet_to_html(wb.Sheets[name]);
+      contentEl.innerHTML = html;
+      var btns = tabsEl.querySelectorAll('button');
+      btns.forEach(function (b) { b.classList.toggle('active', b.dataset.sheet === name); });
+      window.scrollTo(0, 0);
+    }
+    if (wb.SheetNames.length > 1) {
+      tabsEl.style.display = 'block';
+      wb.SheetNames.forEach(function (name) {
+        var b = document.createElement('button');
+        b.textContent = '[ ' + name + ' ]';
+        b.dataset.sheet = name;
+        b.onclick = function () { show(name); };
+        tabsEl.appendChild(b);
+      });
+    }
+    show(wb.SheetNames[0]);
+    done();
+  }
+
+  function renderPptx(buf) {
+    return JSZip.loadAsync(buf).then(function (zip) {
+      var slideNames = Object.keys(zip.files)
+        .filter(function (n) { return /^ppt\/slides\/slide\d+\.xml$/.test(n); })
+        .sort(function (a, b) {
+          var na = parseInt(a.match(/slide(\d+)\.xml/)[1], 10);
+          var nb = parseInt(b.match(/slide(\d+)\.xml/)[1], 10);
+          return na - nb;
+        });
+      if (!slideNames.length) { fail('no slides in this file'); return; }
+      var parser = new DOMParser();
+      var chain = Promise.resolve();
+      slideNames.forEach(function (name, idx) {
+        chain = chain.then(function () {
+          return zip.files[name].async('string').then(function (xml) {
+            var docXml = parser.parseFromString(xml, 'application/xml');
+            var texts = [];
+            var nodes = docXml.getElementsByTagName('a:t');
+            for (var i = 0; i < nodes.length; i++) texts.push(nodes[i].textContent);
+            var card = document.createElement('div');
+            card.className = 'slide-card';
+            var num = document.createElement('div');
+            num.className = 'slide-num';
+            num.textContent = '[ SLIDE ' + (idx + 1) + ' / ' + slideNames.length + ' ]';
+            card.appendChild(num);
+            if (texts.length) {
+              var title = document.createElement('div');
+              title.className = 'slide-title';
+              title.textContent = texts[0];
+              card.appendChild(title);
+              if (texts.length > 1) {
+                var body = document.createElement('div');
+                body.className = 'slide-body';
+                body.textContent = texts.slice(1).join('\n');
+                card.appendChild(body);
+              }
+            } else {
+              var empty = document.createElement('div');
+              empty.className = 'slide-body';
+              empty.textContent = '(no text on this slide)';
+              card.appendChild(empty);
+            }
+            contentEl.appendChild(card);
+          });
+        });
+      });
+      return chain.then(done);
+    }).catch(function () { fail('PPTX render failed'); });
+  }
+})();
+</script>
+</body>
+</html>

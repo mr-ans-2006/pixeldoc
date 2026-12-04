@@ -1,0 +1,6 @@
+# Downloaded by CI at build time (keeps the repo text-only and small).
+app/src/main/res/font/*.ttf
+app/src/main/assets/*.js
+app/build/
+.gradle/
+local.properties
