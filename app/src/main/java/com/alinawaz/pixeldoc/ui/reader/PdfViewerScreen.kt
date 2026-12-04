@@ -1,7 +1,6 @@
 package com.alinawaz.pixeldoc.ui.reader
 
 import android.graphics.Bitmap
-import android.graphics.ColorMatrix
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Build
@@ -39,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput

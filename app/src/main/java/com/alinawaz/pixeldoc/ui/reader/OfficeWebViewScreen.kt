@@ -84,7 +84,7 @@ fun OfficeWebViewScreen(
                 override fun shouldInterceptRequest(
                     view: WebView,
                     request: WebResourceRequest
-                ): WebResourceResponse? = assetLoader.shouldInterceptRequest(request)
+                ): WebResourceResponse? = assetLoader.shouldInterceptRequest(request.url)
 
                 override fun onPageFinished(view: WebView, url: String) {
                     // Restore scroll + apply night filter after load.
